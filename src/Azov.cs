@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -12,6 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using Forms=System.Windows.Forms;
 
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
 class Azov {
  Window w;
  Forms.NotifyIcon tray;
@@ -26,7 +27,7 @@ class Azov {
  TextBlock T(string n){return Get<TextBlock>(n);}
  Brush ColorOf(string hex){return (Brush)new BrushConverter().ConvertFromString(hex);}
  void Log(string text){
-   if(!T("Recent").Text.Contains("em intervalo")&&!T("Recent").Text.Contains("Nenhum processo"))T("Previous").Text=T("Recent").Text;
+   T("Previous").Text=T("Recent").Text;
    T("Recent").Text=DateTime.Now.ToString("HH:mm:ss")+"     "+text;
    T("Recent").ToolTip=T("Recent").Text;
    T("Previous").ToolTip=T("Previous").Text;
@@ -51,7 +52,7 @@ class Azov {
    busy=true;B("Clean").IsEnabled=false;T("Action").Text="Limpando…";
    next=manual || clock.ElapsedMilliseconds-next>500 ? clock.ElapsedMilliseconds+5000 : next+5000;
    try{
-     string result=await Task.Run(()=>Memoria.Clean(manual));
+     string result=await Task.Run(()=>Memoria.Clean());
      Log((manual?"Manual":"Automática")+"   ·   "+result);
    }catch(Exception){Log("Falha ao consultar os processos neste ciclo.");}
    finally{busy=false;B("Clean").IsEnabled=true;T("Action").Text="Limpar agora";}
@@ -60,7 +61,7 @@ class Azov {
  void Update(){
    var e=Memoria.Ler();
    double use=100.0*(e.total-e.livre)/e.total;
-   usage=use;cpu=Memoria.Cpu();T("Cpu").Text=cpu<0?"CPU —":"CPU "+cpu+"%";
+   int cpu=Memoria.Cpu();T("Cpu").Text=cpu<0?"CPU —":"CPU "+cpu+"%";
    T("Percent").Text=use.ToString("F0")+"%";
    T("Total").Text=GB(e.total)+" no total";
    T("Used").Text=GB(e.total-e.livre);
@@ -92,11 +93,12 @@ class Azov {
      sample=ms-sample>1500 ? ms : sample+1000;
      try{Update();}catch(InvalidOperationException){T("Percent").Text="—";}
    }
-   string wait=usage<limit?"Aguardando uso de RAM ≥ "+limit+"%":idleOnly&&(cpu<0||cpu>=20)?"Aguardando CPU abaixo de 20%":"";
-   if(active&&!busy&&ms>=next){
-     if(wait=="")Clean(false);else next=ms+5000;
-   }
-   T("Next").Text=busy?"Otimizando e medindo a RAM disponível…":!active?"Pausada   ·   Monitoramento de RAM ativo":"A cada 5 s   ·   "+(wait!=""?wait:"Próximo ciclo em "+Math.Max(1,(int)Math.Ceiling((next-ms)/1000.0))+" s");
+   if(active && !busy && ms >= next) Clean(false);
+
+   int seconds = Math.Max(1, (int)Math.Ceiling((next - ms) / 1000.0));
+   T("Next").Text = busy ? "Otimizando e medindo a RAM disponível…"
+     : active ? "A cada 5 s   ·   Próximo ciclo em " + seconds + " s"
+     : "Pausada   ·   Monitoramento de RAM ativo";
  }
  const string setting="Azov Optimizer";
  const string key=@"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -126,58 +128,33 @@ class Azov {
    }catch(Exception ex){MessageBox.Show(w,"Falha ao alterar a inicialização. "+ex.Message,setting);}
    StartupState();
  }
- int limit=0,cpu=-1;
- bool idleOnly=true;
- double usage;
- string preference=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AzovOptimizer","modo.txt");
- string LimitLabel(int n){return n==0?"Qualquer uso":n+"% de RAM ou mais";}
- void RefreshMode(bool save){
-   B("Limit").Content=LimitLabel(limit)+"   ▾";
-   B("Idle").Content=idleOnly?"✓  Só com CPU ociosa":"○  Só com CPU ociosa";
-   B("Idle").Foreground=ColorOf(idleOnly?"#FF8390":"#D0CCCF");
-   if(save)try{
-     System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(preference));
-     System.IO.File.WriteAllLines(preference,new[]{limit.ToString(),idleOnly.ToString()});
-   }catch(Exception){Log("Erro ao salvar o modo de otimização.");}
- }
- void SetupMode(){
-   int[] levels={0,50,60,70,75,80,85,90,95};
-   try{
-     var lines=System.IO.File.ReadAllLines(preference);
-     int n=int.Parse(lines[0]);if(Array.IndexOf(levels,n)>=0)limit=n;
-     idleOnly=bool.Parse(lines[1]);
-   }catch(Exception){}
-   var options=new ContextMenu();
-   foreach(int n in levels){
-     int value=n;
-     var choice=new MenuItem{Header=LimitLabel(n)};
-     choice.Click+=(s,e)=>{limit=value;RefreshMode(true);};
-     options.Items.Add(choice);
-   }
-   options.PlacementTarget=B("Limit");options.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;
-   B("Limit").Click+=(s,e)=>options.IsOpen=true;
-   B("Idle").Click+=(s,e)=>{idleOnly=!idleOnly;RefreshMode(true);};
-   RefreshMode(false);
- }
  void Run(){
-
-
    var app=new Application();
+   bool exiting = false;
+   app.SessionEnding += (sender, args) => exiting = true;
    using(var stream=typeof(Azov).Assembly.GetManifestResourceStream("Painel.xaml"))w=(Window)XamlReader.Load(stream);
-   SetupMode();StartupState();
+   StartupState();
    w.Activated+=(s,e)=>StartupState();
    B("Startup").Click+=(s,e)=>ChangeStartup();
    bool quiet=Array.IndexOf(Environment.GetCommandLineArgs(),"--tray")>=0;
    if(quiet){w.ShowActivated=false;w.WindowState=WindowState.Minimized;}
    var work=SystemParameters.WorkArea;
-   double scale=Math.Min(1,Math.Min(work.Width/780,work.Height/724));
-   w.Width=780*scale;w.Height=724*scale;
+   double scale=Math.Min(1,Math.Min(work.Width/780,work.Height/676));
+   w.Width=780*scale;w.Height=676*scale;
    tray=new Forms.NotifyIcon{Icon=System.Drawing.Icon.ExtractAssociatedIcon(Forms.Application.ExecutablePath),Text="Azov Optimizer"};
    var context=new Forms.ContextMenuStrip();
    context.Items.Add("Abrir Azov Optimizer",null,(s,e)=>Restore());
    context.Items.Add("Limpar agora",null,(s,e)=>Clean(true));
    menu=new Forms.ToolStripMenuItem("Pausar limpeza");menu.Click+=(s,e)=>Toggle();context.Items.Add(menu);
-   context.Items.Add("Encerrar",null,(s,e)=>w.Close());
+   context.Items.Add("Encerrar", null, (s, e) => {
+     exiting = true;
+     w.Close();
+   });
+   w.Closing += (s, e) => {
+     if (exiting) return;
+     e.Cancel = true;
+     w.Hide();
+   };
    tray.ContextMenuStrip=context;tray.DoubleClick+=(s,e)=>Restore();tray.Visible=true;
    Get<Grid>("Header").MouseLeftButtonDown+=(s,e)=>{if(e.LeftButton==System.Windows.Input.MouseButtonState.Pressed)w.DragMove();};
    B("Min").Click+=(s,e)=>w.WindowState=WindowState.Minimized;
@@ -185,7 +162,12 @@ class Azov {
    B("Exit").Click+=(s,e)=>w.Close();
    B("Toggle").Click+=(s,e)=>Toggle();
    B("Clean").Click+=(s,e)=>Clean(true);
-   B("Info").Click+=(s,e)=>MessageBox.Show(w,"A cada 5 s, o Azov verifica as condições escolhidas. Você pode escolher um limite de RAM e aguardar CPU abaixo de 20%.\n\nO Windows recebe pedidos para reduzir a memória residente de processos pouco ativos da sua conta, com pelo menos 24 MB. Janelas visíveis não minimizadas, o aplicativo em foco e programas da pasta Windows são protegidos.\n\nNo automático, até 5 processos por ciclo e 60 s de espera por processo. Limpar agora ignora essas condições e os limites de RAM e CPU global.\n\nO histórico mede a mudança na RAM disponível do PC, incluindo outros programas. Ela pode cair ou voltar a subir. Retomar apps pode ficar mais lento.\n\nMinimize para a bandeja. O X encerra o app.","Como funciona",MessageBoxButton.OK,MessageBoxImage.Information);
+   B("Info").Click += (s,e) => MessageBox.Show(w,
+     "A limpeza automática roda a cada 5 segundos, inclusive na bandeja. Você pode pausá-la no painel ou no menu do ícone.\n\n" +
+     "O Azov solicita ao Windows a redução da memória residente de processos em segundo plano da sua conta com pelo menos 24 MB. O aplicativo em foco, janelas visíveis não minimizadas e programas da pasta Windows ficam protegidos.\n\n" +
+     "O histórico mede a variação da RAM disponível em todo o PC. Alguns programas podem demorar mais para responder após a limpeza.\n\n" +
+     "O X envia o app para a bandeja. Dê dois cliques no ícone para voltar ou use o menu Encerrar para sair.",
+     "Como funciona", MessageBoxButton.OK, MessageBoxImage.Information);
    var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(200)};
    timer.Tick+=(s,e)=>Tick();
    w.Loaded+=(s,e)=>{

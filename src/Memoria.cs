@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -28,7 +28,6 @@ static class Memoria {
  [DllImport("advapi32")] static extern bool OpenProcessToken(IntPtr h,int access,out IntPtr token);
  [DllImport("psapi")] static extern bool EmptyWorkingSet(IntPtr h);
  static int Pid(IntPtr w){int pid; GetWindowThreadProcessId(w,out pid);return pid;}
- static readonly Dictionary<int,DateTime> last=new Dictionary<int,DateTime>();
  static readonly string win=Environment.GetFolderPath(Environment.SpecialFolder.Windows)+@"\";
  static readonly SecurityIdentifier user=WindowsIdentity.GetCurrent().User;
  static bool SameUser(IntPtr h){
@@ -63,50 +62,29 @@ static class Memoria {
  static readonly HashSet<string> skip=new HashSet<string>(StringComparer.OrdinalIgnoreCase){
    "audiodg","dwm","explorer","MsMpEng","nvcontainer","SecurityHealthSystray","ctfmon","SearchHost","ShellExperienceHost","StartMenuExperienceHost","TextInputHost","GameBar","ApplicationFrameHost","SystemSettings","conhost","SearchApp","RuntimeBroker","Memory Compression"
  };
- internal static string Clean(bool manual){
-   var now=DateTime.UtcNow;
-   foreach(var key in new List<int>(last.Keys))if(now>=last[key])last.Remove(key);
-   var blocked=Protected();
-   var focus=FocusName();
-   int count=0,errors=0,waiting=0;
-   var candidates=new List<Tuple<int,long,long,long>>();
-   foreach(var p in Process.GetProcesses())using(p){
-     try{
-       int id=p.Id;
-
-       if(blocked.Contains(id)||p.SessionId!=session||p.WorkingSet64<24L*1048576)continue;
-       if(skip.Contains(p.ProcessName)||p.ProcessName==focus)continue;
-       if(!manual&&last.ContainsKey(id)){waiting++;continue;}
-       if(p.MainModule.FileName.StartsWith(win,StringComparison.OrdinalIgnoreCase))continue;
-       candidates.Add(Tuple.Create(id,p.TotalProcessorTime.Ticks,p.StartTime.Ticks,p.WorkingSet64));
-     }catch(System.ComponentModel.Win32Exception){errors++;}
-      catch(InvalidOperationException){}catch(ArgumentException){}
-   }
-   candidates.Sort((a,b)=>b.Item4.CompareTo(a.Item4));
-   if(candidates.Count>0)System.Threading.Thread.Sleep(500);
-   blocked=Protected();focus=FocusName();
-   var before=Ler().livre;
-   foreach(var item in candidates){
-     int id=item.Item1;
-     if(blocked.Contains(id))continue;
-     if(!manual&&count>=5)break;
-     try{
-       using(var p=Process.GetProcessById(id)){
-         if(p.StartTime.Ticks!=item.Item3 || p.ProcessName==focus || (p.TotalProcessorTime.Ticks-item.Item2)>TimeSpan.FromMilliseconds(32).Ticks)continue;
-         IntPtr handle=OpenProcess(0x1100,false,id);
+ internal static string Clean(){
+   var blocked = Protected();
+   var focus = FocusName();
+   int count = 0, errors = 0;
+   var before = Ler().livre;
+   foreach (var p in Process.GetProcesses()) using (p) {
+     try {
+       int id = p.Id;
+       if (blocked.Contains(id) || p.SessionId != session || p.WorkingSet64 < 24L * 1048576) continue;
+       if (skip.Contains(p.ProcessName) || p.ProcessName == focus) continue;
+       if (p.MainModule.FileName.StartsWith(win, StringComparison.OrdinalIgnoreCase)) continue;
+       IntPtr handle=OpenProcess(0x1100,false,id);
          if(handle==IntPtr.Zero){errors++;continue;}
          try{
            if(!SameUser(handle)||p.HasExited||Pid(GetForegroundWindow())==id)continue;
            if(!EmptyWorkingSet(handle)){errors++;continue;}
-           last[id]=DateTime.UtcNow.AddSeconds(60);
            count++;
          }finally{CloseHandle(handle);}
-       }
      }catch(System.ComponentModel.Win32Exception){errors++;}
       catch(InvalidOperationException){}catch(ArgumentException){}
    }
    string denied=errors>0?"  ·  "+errors+" sem acesso":"";
-   if(count==0)return (waiting>0?waiting+" em intervalo de 60 s":"Nenhum processo ocioso elegível")+denied;
+   if (count == 0) return "Nenhum processo elegível" + denied;
    System.Threading.Thread.Sleep(1400);
    double change=((long)Ler().livre-(long)before)/1048576.0;
    return count+(count==1?" processo":" processos")+"  ·  RAM disponível "+change.ToString("+0.0;-0.0;0.0")+" MB"+denied;

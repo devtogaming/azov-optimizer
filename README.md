@@ -6,15 +6,15 @@ Utilitário de monitoramento e otimização de memória para Windows x64, escrit
 
 ## Download
 
-Baixe `AzovOptimizer-v1.0.0-windows-x64.zip` em [Releases](../../releases/latest), extraia o ZIP e execute `AzovOptimizer.exe`. O app é portátil e usa o .NET Framework disponível no Windows 10 e 11 x64.
+Baixe `AzovOptimizer-v1.1.0-windows-x64.zip` em [Releases](../../releases/latest), extraia o ZIP e execute `AzovOptimizer.exe`. O app é portátil e usa o .NET Framework disponível no Windows 10 e 11 x64.
 
 ## Como funciona
 
 - O painel mostra RAM em uso e disponível, histórico de 60 segundos e uso de CPU.
-- O modo automático verifica as condições a cada cinco segundos. Você pode definir um limite de uso de RAM e esperar até que o uso da CPU fique abaixo de 20%.
-- **Limpar agora** solicita ao Windows a redução do conjunto de trabalho de processos ociosos em segundo plano da sua conta. Serviços e o app em foco ficam fora da seleção.
+- A limpeza automática roda a cada cinco segundos, independentemente do uso de CPU e RAM. Você pode pausar ou retomar pelo painel ou pelo menu da bandeja.
+- **Limpar agora** solicita ao Windows a redução do conjunto de trabalho de processos em segundo plano com pelo menos 24 MB de memória residente da sua conta. Serviços e o app em foco ficam fora da seleção.
 - O histórico mostra a variação de RAM disponível do sistema antes e depois da operação. Essa medida varia com a atividade de outros aplicativos.
-- É possível iniciar junto com o Windows pela opção no painel. Minimize para continuar na bandeja ou feche a janela para encerrar.
+- É possível iniciar junto com o Windows pela opção no painel. O botão **X** e **Alt+F4** recolhem a janela para a bandeja. Dê dois cliques no ícone para reabrir o painel. Para sair, clique com o botão direito no ícone e escolha **Encerrar**.
 
 O app usa [EmptyWorkingSet](https://learn.microsoft.com/windows/win32/api/psapi/nf-psapi-emptyworkingset). Páginas removidas podem voltar à RAM quando um processo precisar delas, e aplicativos podem demorar mais para responder ao serem retomados.
 
